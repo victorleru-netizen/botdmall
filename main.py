@@ -24,20 +24,26 @@ FICHIER = "autorises.json"
 DELAI_MIN, DELAI_MAX = 3, 6
 ERREURS_MAX = 5
 
+
 # ---------- Utilisateurs autorisés ----------
 
 def charger_autorises() -> set:
     ids = set()
+
     for x in os.getenv("AUTORISES", "").split(","):
         if x.strip().isdigit():
             ids.add(int(x.strip()))
+
     try:
         with open(FICHIER, "r", encoding="utf-8") as f:
             ids.update(int(i) for i in json.load(f))
+
     except FileNotFoundError:
         pass
+
     except (ValueError, OSError) as e:
         log.warning("Lecture de %s impossible : %s", FICHIER, e)
+
     return ids
 
 
@@ -45,7 +51,9 @@ def sauvegarder_autorises() -> bool:
     try:
         with open(FICHIER, "w", encoding="utf-8") as f:
             json.dump(sorted(autorises), f)
+
         return True
+
     except OSError as e:
         log.warning("Écriture de %s impossible : %s", FICHIER, e)
         return False
@@ -67,14 +75,21 @@ async def health(request):
 
 async def start_web_server():
     app = web.Application()
-    app.add_routes([web.get("/", health), web.get("/health", health)])
+    app.add_routes([
+        web.get("/", health),
+        web.get("/health", health)
+    ])
+
     runner = web.AppRunner(app)
     await runner.setup()
+
     await web.TCPSite(runner, "0.0.0.0", PORT).start()
+
     log.info("Serveur web démarré sur le port %s", PORT)
 
 
 class AnnonceBot(commands.Bot):
+
     def __init__(self):
         super().__init__(
             command_prefix=commands.when_mentioned,
@@ -82,8 +97,10 @@ class AnnonceBot(commands.Bot):
         )
 
     async def setup_hook(self):
+
         if OWNER_ID_ENV and OWNER_ID_ENV.isdigit():
             self.owner_id = int(OWNER_ID_ENV)
+
         else:
             info = await self.application_info()
             self.owner_id = (
@@ -94,6 +111,7 @@ class AnnonceBot(commands.Bot):
 
         try:
             await self.tree.sync()
+
         except discord.HTTPException as e:
             log.error("Synchronisation impossible : %s", e)
 
@@ -135,19 +153,23 @@ async def repondre(interaction: discord.Interaction, texte: str):
                 texte,
                 ephemeral=True
             )
+
     except discord.HTTPException as e:
         log.warning("Réponse impossible : %s", e)
 
 
 @bot.tree.error
 async def on_app_command_error(interaction, error):
+
     if isinstance(error, app_commands.CheckFailure):
         await repondre(
             interaction,
             "Tu n'es pas autorisé à utiliser cette commande."
         )
+
     else:
         log.exception("Erreur de commande", exc_info=error)
+
         await repondre(
             interaction,
             "Une erreur est survenue, réessaie."
@@ -157,13 +179,18 @@ async def on_app_command_error(interaction, error):
 # ---------- Envoi des DM ----------
 
 async def notifier(channel, auteur, texte: str):
+
     try:
         if channel is None:
             raise AttributeError
+
         await channel.send(texte)
+
     except (discord.HTTPException, AttributeError):
+
         try:
             await auteur.send(texte)
+
         except discord.HTTPException:
             log.warning("Impossible d'envoyer le bilan.")
 
@@ -176,6 +203,7 @@ async def envoyer_dm(
     texte: str,
     nb_simules: int = 0
 ):
+
     envoyes = 0
     erreurs = 0
     consecutives = 0
@@ -183,13 +211,17 @@ async def envoyer_dm(
 
     try:
         for membre in membres:
+
             try:
                 await membre.send(texte)
+
                 envoyes += 1
                 consecutives = 0
 
             except discord.HTTPException as e:
+
                 if e.code != 50007:
+
                     erreurs += 1
                     consecutives += 1
 
@@ -218,13 +250,13 @@ async def envoyer_dm(
     finally:
         envois_en_cours.discard(guild_id)
 
+    # ---------- Bilan final ----------
+
     total = envoyes + nb_simules
 
     bilan = (
         f"{'Envoi interrompu' if interrompu else 'Terminé'} : "
         f"**{total} destinataire(s) comptabilisé(s)**.\n"
-        f"MP réellement envoyés : {envoyes}\n"
-        f"Destinataires simulés : {nb_simules}\n"
         f"Erreurs : {erreurs}"
     )
 
@@ -249,7 +281,9 @@ class Confirmation(discord.ui.View):
         texte,
         nb_simules
     ):
+
         super().__init__(timeout=60)
+
         self.auteur = auteur
         self.guild_id = guild_id
         self.membres = membres
@@ -258,21 +292,28 @@ class Confirmation(discord.ui.View):
         self.interaction = None
 
     async def interaction_check(self, interaction):
+
         if interaction.user.id != self.auteur.id:
+
             await repondre(
                 interaction,
                 "Cette confirmation ne t'est pas destinée."
             )
+
             return False
+
         return True
 
     async def on_timeout(self):
+
         if self.interaction:
+
             try:
                 await self.interaction.edit_original_response(
                     content="Confirmation expirée.",
                     view=None
                 )
+
             except discord.HTTPException:
                 pass
 
@@ -283,10 +324,12 @@ class Confirmation(discord.ui.View):
     async def confirmer(self, interaction, button):
 
         if self.guild_id in envois_en_cours:
+
             await interaction.response.edit_message(
                 content="Un envoi est déjà en cours sur ce serveur.",
                 view=None
             )
+
             self.stop()
             return
 
@@ -310,6 +353,7 @@ class Confirmation(discord.ui.View):
 
         taches.add(tache)
         tache.add_done_callback(taches.discard)
+
         self.stop()
 
     @discord.ui.button(
@@ -317,10 +361,12 @@ class Confirmation(discord.ui.View):
         style=discord.ButtonStyle.red
     )
     async def annuler(self, interaction, button):
+
         await interaction.response.edit_message(
             content="Annulé.",
             view=None
         )
+
         self.stop()
 
 
@@ -350,6 +396,7 @@ class MessageModal(
         self.role = role
 
     async def on_submit(self, interaction: discord.Interaction):
+
         await interaction.response.defer(
             ephemeral=True,
             thinking=True
@@ -362,6 +409,7 @@ class MessageModal(
                 raise ValueError
 
         except ValueError:
+
             return await interaction.followup.send(
                 "Nombre invalide. Indique un nombre entre 0 et 10000.",
                 ephemeral=True
@@ -369,6 +417,7 @@ class MessageModal(
 
         try:
             await interaction.guild.chunk()
+
         except discord.HTTPException as e:
             log.warning("chunk() a échoué : %s", e)
 
@@ -378,6 +427,7 @@ class MessageModal(
         ]
 
         if not membres:
+
             return await interaction.edit_original_response(
                 content="Aucun membre (hors bots) dans ce rôle."
             )
@@ -412,10 +462,12 @@ class MessageModal(
         )
 
     async def on_error(self, interaction, error):
+
         log.exception(
             "Erreur dans le formulaire",
             exc_info=error
         )
+
         await repondre(
             interaction,
             "Une erreur est survenue, réessaie."
@@ -439,12 +491,14 @@ async def annonce(
 ):
 
     if role.is_default():
+
         return await interaction.response.send_message(
             "Le rôle @everyone n'est pas autorisé. Choisis un rôle opt-in.",
             ephemeral=True
         )
 
     if interaction.guild.id in envois_en_cours:
+
         return await interaction.response.send_message(
             "Un envoi est déjà en cours sur ce serveur. Attends le bilan.",
             ephemeral=True
@@ -473,6 +527,7 @@ async def add(
     trouve = re.search(r"\d{15,20}", utilisateur)
 
     if not trouve:
+
         return await interaction.response.send_message(
             "Mention ou ID invalide.",
             ephemeral=True
@@ -481,6 +536,7 @@ async def add(
     user_id = int(trouve.group())
 
     if user_id == bot.owner_id or user_id in autorises:
+
         return await interaction.response.send_message(
             f"<@{user_id}> a déjà accès au bot.",
             ephemeral=True
@@ -492,12 +548,14 @@ async def add(
         user = await bot.fetch_user(user_id)
 
     except discord.NotFound:
+
         return await interaction.followup.send(
             "Utilisateur introuvable.",
             ephemeral=True
         )
 
     except discord.HTTPException:
+
         return await interaction.followup.send(
             "Impossible de vérifier cet utilisateur, réessaie.",
             ephemeral=True
@@ -508,6 +566,7 @@ async def add(
     texte = f"{user.mention} peut maintenant utiliser le bot."
 
     if not sauvegarder_autorises():
+
         texte += (
             "\nAttention : sauvegarde impossible, l'accès sera perdu "
             "au redémarrage (utilise AUTORISES)."
@@ -522,7 +581,9 @@ async def add(
 # ---------- Démarrage ----------
 
 def main():
+
     if not TOKEN or TOKEN == PLACEHOLDER:
+
         sys.exit(
             "Token manquant : définis la variable d'environnement DISCORD_TOKEN."
         )
@@ -531,11 +592,13 @@ def main():
         bot.run(TOKEN)
 
     except discord.LoginFailure:
+
         sys.exit(
             "Token invalide : vérifie DISCORD_TOKEN."
         )
 
     except discord.PrivilegedIntentsRequired:
+
         sys.exit(
             "Active « Server Members Intent » dans le Developer Portal (onglet Bot)."
         )
