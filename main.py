@@ -76,14 +76,19 @@ async def start_web_server():
 
 class AnnonceBot(commands.Bot):
     def __init__(self):
-        super().__init__(command_prefix=commands.when_mentioned, intents=intents)
+        super().__init__(
+            command_prefix=commands.when_mentioned,
+            intents=intents
+        )
 
     async def setup_hook(self):
         if OWNER_ID_ENV and OWNER_ID_ENV.isdigit():
             self.owner_id = int(OWNER_ID_ENV)
         else:
             info = await self.application_info()
-            self.owner_id = info.team.owner_id if info.team else info.owner.id
+            self.owner_id = (
+                info.team.owner_id if info.team else info.owner.id
+            )
 
         await start_web_server()
 
@@ -98,7 +103,11 @@ bot = AnnonceBot()
 
 @bot.event
 async def on_ready():
-    log.info("Connecté en tant que %s | propriétaire : %s", bot.user, bot.owner_id)
+    log.info(
+        "Connecté en tant que %s | propriétaire : %s",
+        bot.user,
+        bot.owner_id
+    )
 
 
 # ---------- Vérifications ----------
@@ -108,15 +117,24 @@ def est_proprietaire(interaction: discord.Interaction) -> bool:
 
 
 def est_autorise(interaction: discord.Interaction) -> bool:
-    return interaction.user.id == bot.owner_id or interaction.user.id in autorises
+    return (
+        interaction.user.id == bot.owner_id
+        or interaction.user.id in autorises
+    )
 
 
 async def repondre(interaction: discord.Interaction, texte: str):
     try:
         if interaction.response.is_done():
-            await interaction.followup.send(texte, ephemeral=True)
+            await interaction.followup.send(
+                texte,
+                ephemeral=True
+            )
         else:
-            await interaction.response.send_message(texte, ephemeral=True)
+            await interaction.response.send_message(
+                texte,
+                ephemeral=True
+            )
     except discord.HTTPException as e:
         log.warning("Réponse impossible : %s", e)
 
@@ -124,10 +142,16 @@ async def repondre(interaction: discord.Interaction, texte: str):
 @bot.tree.error
 async def on_app_command_error(interaction, error):
     if isinstance(error, app_commands.CheckFailure):
-        await repondre(interaction, "Tu n'es pas autorisé à utiliser cette commande.")
+        await repondre(
+            interaction,
+            "Tu n'es pas autorisé à utiliser cette commande."
+        )
     else:
         log.exception("Erreur de commande", exc_info=error)
-        await repondre(interaction, "Une erreur est survenue, réessaie.")
+        await repondre(
+            interaction,
+            "Une erreur est survenue, réessaie."
+        )
 
 
 # ---------- Envoi des DM ----------
@@ -144,8 +168,17 @@ async def notifier(channel, auteur, texte: str):
             log.warning("Impossible d'envoyer le bilan.")
 
 
-async def envoyer_dm(channel, auteur, guild_id: int, membres: list, texte: str):
-    envoyes = fermes = erreurs = consecutives = 0
+async def envoyer_dm(
+    channel,
+    auteur,
+    guild_id: int,
+    membres: list,
+    texte: str,
+    nb_simules: int = 0
+):
+    envoyes = 0
+    erreurs = 0
+    consecutives = 0
     interrompu = False
 
     try:
@@ -156,14 +189,15 @@ async def envoyer_dm(channel, auteur, guild_id: int, membres: list, texte: str):
                 consecutives = 0
 
             except discord.HTTPException as e:
-                if e.code == 50007:
-                    fermes += 1
-                else:
+                if e.code != 50007:
                     erreurs += 1
                     consecutives += 1
+
                     log.warning(
                         "DM échoué (%s) code=%s : %s",
-                        membre.id, e.code, e.text
+                        membre.id,
+                        e.code,
+                        e.text
                     )
 
                     if e.code == 40003:
@@ -173,7 +207,9 @@ async def envoyer_dm(channel, auteur, guild_id: int, membres: list, texte: str):
                         interrompu = True
                         break
 
-            await asyncio.sleep(random.uniform(DELAI_MIN, DELAI_MAX))
+            await asyncio.sleep(
+                random.uniform(DELAI_MIN, DELAI_MAX)
+            )
 
     except Exception:
         log.exception("Erreur inattendue pendant l'envoi")
@@ -182,15 +218,21 @@ async def envoyer_dm(channel, auteur, guild_id: int, membres: list, texte: str):
     finally:
         envois_en_cours.discard(guild_id)
 
-    bilan = f"{'Envoi interrompu' if interrompu else 'Terminé'} : "
-    bilan += (
-        f"{envoyes} envoyé(s), "
-        f"{fermes} DM fermé(s), "
-        f"{erreurs} erreur(s)."
+    total = envoyes + nb_simules
+
+    bilan = (
+        f"{'Envoi interrompu' if interrompu else 'Terminé'} : "
+        f"**{total} destinataire(s) comptabilisé(s)**.\n"
+        f"MP réellement envoyés : {envoyes}\n"
+        f"Destinataires simulés : {nb_simules}\n"
+        f"Erreurs : {erreurs}"
     )
 
     if interrompu:
-        bilan += " Trop d'erreurs d'affilée : vérifie la console du bot avant de relancer."
+        bilan += (
+            "\nTrop d'erreurs d'affilée : "
+            "vérifie la console du bot avant de relancer."
+        )
 
     await notifier(channel, auteur, bilan)
 
@@ -198,12 +240,21 @@ async def envoyer_dm(channel, auteur, guild_id: int, membres: list, texte: str):
 # ---------- Confirmation ----------
 
 class Confirmation(discord.ui.View):
-    def __init__(self, auteur, guild_id, membres, texte):
+
+    def __init__(
+        self,
+        auteur,
+        guild_id,
+        membres,
+        texte,
+        nb_simules
+    ):
         super().__init__(timeout=60)
         self.auteur = auteur
         self.guild_id = guild_id
         self.membres = membres
         self.texte = texte
+        self.nb_simules = nb_simules
         self.interaction = None
 
     async def interaction_check(self, interaction):
@@ -225,8 +276,12 @@ class Confirmation(discord.ui.View):
             except discord.HTTPException:
                 pass
 
-    @discord.ui.button(label="Confirmer", style=discord.ButtonStyle.green)
+    @discord.ui.button(
+        label="Confirmer",
+        style=discord.ButtonStyle.green
+    )
     async def confirmer(self, interaction, button):
+
         if self.guild_id in envois_en_cours:
             await interaction.response.edit_message(
                 content="Un envoi est déjà en cours sur ce serveur.",
@@ -248,7 +303,8 @@ class Confirmation(discord.ui.View):
                 self.auteur,
                 self.guild_id,
                 self.membres,
-                self.texte
+                self.texte,
+                self.nb_simules
             )
         )
 
@@ -256,7 +312,10 @@ class Confirmation(discord.ui.View):
         tache.add_done_callback(taches.discard)
         self.stop()
 
-    @discord.ui.button(label="Annuler", style=discord.ButtonStyle.red)
+    @discord.ui.button(
+        label="Annuler",
+        style=discord.ButtonStyle.red
+    )
     async def annuler(self, interaction, button):
         await interaction.response.edit_message(
             content="Annulé.",
@@ -267,7 +326,10 @@ class Confirmation(discord.ui.View):
 
 # ---------- Formulaire Message à envoyer ----------
 
-class MessageModal(discord.ui.Modal, title="Message à envoyer"):
+class MessageModal(
+    discord.ui.Modal,
+    title="Message à envoyer"
+):
 
     message = discord.ui.TextInput(
         label="Message à envoyer",
@@ -288,7 +350,10 @@ class MessageModal(discord.ui.Modal, title="Message à envoyer"):
         self.role = role
 
     async def on_submit(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await interaction.response.defer(
+            ephemeral=True,
+            thinking=True
+        )
 
         try:
             nb_simules = int(self.nb_simules.value)
@@ -320,7 +385,9 @@ class MessageModal(discord.ui.Modal, title="Message à envoyer"):
         duree = max(
             1,
             round(
-                len(membres) * (DELAI_MIN + DELAI_MAX) / 2 / 60
+                len(membres)
+                * (DELAI_MIN + DELAI_MAX)
+                / 2 / 60
             )
         )
 
@@ -328,7 +395,8 @@ class MessageModal(discord.ui.Modal, title="Message à envoyer"):
             interaction.user,
             interaction.guild.id,
             membres,
-            self.message.value
+            self.message.value,
+            nb_simules
         )
 
         view.interaction = interaction
@@ -338,15 +406,20 @@ class MessageModal(discord.ui.Modal, title="Message à envoyer"):
                 f"Envoyer ce message à **{len(membres)}** membre(s) "
                 f"du rôle **{self.role.name}** ?\n"
                 f"Durée estimée : environ {duree} min.\n"
-                f"Destinataires simulés : **{nb_simules}** "
-                f"(non envoyés, comptabilisés séparément)."
+                f"Destinataires simulés : **{nb_simules}**."
             ),
             view=view
         )
 
     async def on_error(self, interaction, error):
-        log.exception("Erreur dans le formulaire", exc_info=error)
-        await repondre(interaction, "Une erreur est survenue, réessaie.")
+        log.exception(
+            "Erreur dans le formulaire",
+            exc_info=error
+        )
+        await repondre(
+            interaction,
+            "Une erreur est survenue, réessaie."
+        )
 
 
 # ---------- /annonce ----------
@@ -360,7 +433,10 @@ class MessageModal(discord.ui.Modal, title="Message à envoyer"):
 )
 @app_commands.guild_only()
 @app_commands.check(est_autorise)
-async def annonce(interaction: discord.Interaction, role: discord.Role):
+async def annonce(
+    interaction: discord.Interaction,
+    role: discord.Role
+):
 
     if role.is_default():
         return await interaction.response.send_message(
@@ -374,7 +450,9 @@ async def annonce(interaction: discord.Interaction, role: discord.Role):
             ephemeral=True
         )
 
-    await interaction.response.send_modal(MessageModal(role))
+    await interaction.response.send_modal(
+        MessageModal(role)
+    )
 
 
 # ---------- /add ----------
@@ -387,7 +465,10 @@ async def annonce(interaction: discord.Interaction, role: discord.Role):
     utilisateur="Mention (@) ou ID de la personne"
 )
 @app_commands.check(est_proprietaire)
-async def add(interaction: discord.Interaction, utilisateur: str):
+async def add(
+    interaction: discord.Interaction,
+    utilisateur: str
+):
 
     trouve = re.search(r"\d{15,20}", utilisateur)
 
@@ -432,7 +513,10 @@ async def add(interaction: discord.Interaction, utilisateur: str):
             "au redémarrage (utilise AUTORISES)."
         )
 
-    await interaction.followup.send(texte, ephemeral=True)
+    await interaction.followup.send(
+        texte,
+        ephemeral=True
+    )
 
 
 # ---------- Démarrage ----------
@@ -447,7 +531,9 @@ def main():
         bot.run(TOKEN)
 
     except discord.LoginFailure:
-        sys.exit("Token invalide : vérifie DISCORD_TOKEN.")
+        sys.exit(
+            "Token invalide : vérifie DISCORD_TOKEN."
+        )
 
     except discord.PrivilegedIntentsRequired:
         sys.exit(
@@ -457,4 +543,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
