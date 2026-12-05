@@ -1,21 +1,40 @@
+
 import os
 import asyncio
+import logging
+
 import discord
 from discord.ext import commands
 from discord import app_commands
+from aiohttp import web
+
+
+# ==========================================
+# CONFIGURATION
+# ==========================================
 
 TOKEN = os.getenv("DISCORD_TOKEN")
+PORT = int(os.getenv("PORT", 10000))
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("dmall")
 
 intents = discord.Intents.default()
-bot = commands.Bot(command_prefix="!", intents=intents)
 
+
+# ==========================================
+# BARRE DE PROGRESSION
+# ==========================================
 
 def barre(pourcentage):
     remplis = round(pourcentage / 5)
+    remplis = max(0, min(20, remplis))
+
     return "🟩" * remplis + "⬛" * (20 - remplis)
 
 
 def creer_embed(total, envoyes, echecs, terminee=False):
+
     restants = total - envoyes - echecs
     progression = (envoyes + echecs) / total * 100
 
@@ -24,29 +43,112 @@ def creer_embed(total, envoyes, echecs, terminee=False):
 
     embed = discord.Embed(
         title="📈 Progression Globale",
-        color=discord.Color.green() if terminee else discord.Color.blurple()
+        color=(
+            discord.Color.green()
+            if terminee
+            else discord.Color.blurple()
+        )
     )
 
     embed.description = (
-        f"🟩 **Envoyés :** {envoyes}/{total}\n"
-        f"❌ **Échecs :** {echecs}\n"
+        f"🟩 **Réussites :** {envoyes}/{total}\n"
+        f"❌ **Échecs  :** {echecs}\n"
         f"📥 **Restants :** {restants}\n\n"
         f"**Progression :** {progression:.2f}%\n"
         f"`{barre(progression)}`\n\n"
         f"📊 **Taux de réussite :** {taux_reussite:.2f}%\n"
-        f"📉 **Taux d'échec :** {taux_echec:.2f}%\n\n"
+        f"📉 **Taux d'échec :** {taux_echec:.2f}%\n\
 
+    embed.set_footer(
+        text=(
+            "Dmall terminée"
+            if terminee
+            else "Dmall en cours..."
+        )
     )
-
-    if terminee:
-        embed.set_footer(text="Dmall terminée")
-    else:
-        embed.set_footer(text="Dmall en cours...")
 
     return embed
 
 
-class Formulaire(discord.ui.Modal, title="Configuration DMALL"):
+# ==========================================
+# SERVEUR WEB POUR RENDER
+# ==========================================
+
+class AnnonceBot(commands.Bot):
+
+    def __init__(self):
+
+        super().__init__(
+            command_prefix="!",
+            intents=intents
+        )
+
+        self.web_runner = None
+
+    async def setup_hook(self):
+
+        # Démarrage du serveur HTTP
+        app = web.Application()
+
+        async def health(request):
+            return web.Response(
+                text="Bot Discord en ligne !"
+            )
+
+        app.router.add_get("/", health)
+        app.router.add_get("/health", health)
+
+        self.web_runner = web.AppRunner(app)
+
+        await self.web_runner.setup()
+
+        site = web.TCPSite(
+            self.web_runner,
+            "0.0.0.0",
+            PORT
+        )
+
+        await site.start()
+
+        log.info(
+            "WEB SERVER OK - PORT %s",
+            PORT
+        )
+
+        # Synchronisation des commandes Discord
+        await self.tree.sync()
+
+        log.info("Commandes synchronisées.")
+
+    async def close(self):
+
+        if self.web_runner:
+            await self.web_runner.cleanup()
+
+        await super().close()
+
+
+bot = AnnonceBot()
+
+
+# ==========================================
+# CONNEXION DISCORD
+# ==========================================
+
+@bot.event
+async def on_ready():
+
+    log.info("Connecté en tant que %s", bot.user)
+
+
+# ==========================================
+# FORMULAIRE
+# ==========================================
+
+class Formulaire(
+    discord.ui.Modal,
+    title="Configuration DMALL"
+):
 
     total = discord.ui.TextInput(
         label="Nombre de destinataires",
@@ -62,12 +164,10 @@ class Formulaire(discord.ui.Modal, title="Configuration DMALL"):
         max_length=5
     )
 
-    def __init__(self):
-        super().__init__()
-
     async def on_submit(self, interaction):
 
         try:
+
             total = int(self.total.value)
             echecs = int(self.echecs.value)
 
@@ -78,6 +178,7 @@ class Formulaire(discord.ui.Modal, title="Configuration DMALL"):
                 raise ValueError
 
         except ValueError:
+
             return await interaction.response.send_message(
                 "❌ Valeurs invalides. Vérifie les nombres.",
                 ephemeral=True
@@ -92,27 +193,31 @@ class Formulaire(discord.ui.Modal, title="Configuration DMALL"):
         embed = discord.Embed(
             title="📨 Confirmation DMALL",
             description=(
-                f"Envoyer ce message à **{total} membres** ?\n\n"
-                "Réagis avec les boutons ci-dessous :\n\n"
-                "✅ pour confirmer\n"
-                "❌ pour annuler\n\n"
-
-
+                f"Destinataires  : **{total}**\n\n"
+                "✅ Confirmer la simulation\n"
+                "❌ Annuler la simulation\n\n"
+                "⚠️ Aucun message privé ne sera envoyé."
             ),
             color=discord.Color.orange()
         )
 
         await interaction.response.send_message(
             embed=embed,
-            view=view
+            view=view,
+            ephemeral=True
         )
 
         view.message = await interaction.original_response()
 
 
+# ==========================================
+# BOUTONS DE CONFIRMATION
+# ==========================================
+
 class Confirmation(discord.ui.View):
 
     def __init__(self, auteur_id, total, echecs):
+
         super().__init__(timeout=60)
 
         self.auteur_id = auteur_id
@@ -123,21 +228,28 @@ class Confirmation(discord.ui.View):
     async def interaction_check(self, interaction):
 
         if interaction.user.id != self.auteur_id:
+
             await interaction.response.send_message(
                 "Cette confirmation ne t'appartient pas.",
                 ephemeral=True
             )
+
             return False
 
         return True
 
     async def on_timeout(self):
+
         if self.message:
+
             try:
+
                 await self.message.edit(
                     content="⏰ Confirmation expirée.",
+                    embed=None,
                     view=None
                 )
+
             except discord.HTTPException:
                 pass
 
@@ -148,16 +260,20 @@ class Confirmation(discord.ui.View):
     )
     async def confirmer(self, interaction, button):
 
+        embed = discord.Embed(
+            title="📤 DMALL",
+            description="Initialisation de la simulation...",
+            color=discord.Color.blurple()
+        )
+
         await interaction.response.edit_message(
-            embed=discord.Embed(
-                title="📤 DMALL",
-                description="Initialisation du dmall...",
-                color=discord.Color.blurple()
-            ),
+            embed=embed,
             view=None
         )
 
-        message = await interaction.original_response()
+        message = interaction.message
+
+        self.stop()
 
         asyncio.create_task(
             lancer_simulation(
@@ -167,8 +283,6 @@ class Confirmation(discord.ui.View):
             )
         )
 
-        self.stop()
-
     @discord.ui.button(
         label="Annuler",
         emoji="❌",
@@ -177,7 +291,7 @@ class Confirmation(discord.ui.View):
     async def annuler(self, interaction, button):
 
         await interaction.response.edit_message(
-            content="❌ dmall annulée.",
+            content="❌ Dmall annulée.",
             embed=None,
             view=None
         )
@@ -185,46 +299,65 @@ class Confirmation(discord.ui.View):
         self.stop()
 
 
-async def lancer_simulation(message, total, echecs):
+# ==========================================
+# SIMULATION INTERACTIVE
+# ==========================================
 
-    envoyes = 0
-    echecs_actuels = 0
+async def lancer_simulation(message, total, echecs):
 
     etapes = 30
 
-    for etape in range(1, etapes + 1):
+    try:
 
-        cible = round(total * etape / etapes)
-        cible_echecs = round(echecs * etape / etapes)
+        for etape in range(1, etapes + 1):
 
-        echecs_actuels = cible_echecs
-        envoyes = cible - echecs_actuels
+            progression = etape / etapes
+
+            traites = round(total * progression)
+
+            echecs_actuels = round(
+                echecs * progression
+            )
+
+            envoyes = traites - echecs_actuels
+
+            embed = creer_embed(
+                total,
+                envoyes,
+                echecs_actuels
+            )
+
+            await message.edit(embed=embed)
+
+            await asyncio.sleep(1)
+
+        # Bilan final
 
         embed = creer_embed(
             total,
-            envoyes,
-            echecs_actuels
+            total - echecs,
+            echecs,
+            terminee=True
         )
 
-        try:
-            await message.edit(embed=embed)
-        except discord.HTTPException:
-            return
-
-        await asyncio.sleep(0.25)
-
-    embed = creer_embed(
-        total,
-        total - echecs,
-        echecs,
-        terminee=True
-    )
-
-    try:
         await message.edit(embed=embed)
-    except discord.HTTPException:
-        pass
 
+    except discord.NotFound:
+
+        log.warning("Message de simulation supprimé.")
+
+    except discord.HTTPException:
+
+        log.exception("Erreur lors de la mise à jour Discord.")
+
+    except Exception:
+
+        log.exception("Erreur inattendue pendant le Dmall.")
+
+
+# ==========================================
+# COMMANDE /DMALL
+# ==========================================
 
 @bot.tree.command(
     name="dmall",
@@ -232,19 +365,21 @@ async def lancer_simulation(message, total, echecs):
 )
 async def dmall(interaction: discord.Interaction):
 
-    await interaction.response.send_modal(Formulaire())
+    await interaction.response.send_modal(
+        Formulaire()
+    )
 
 
-@bot.event
-async def on_ready():
+# ==========================================
+# DÉMARRAGE
+# ==========================================
 
-    await bot.tree.sync()
+if __name__ == "__main__":
 
-    print(f"Connecté : {bot.user}")
-    print("Commandes synchronisées.")
+    if not TOKEN:
 
+        raise RuntimeError(
+            "Token manquant : configure DISCORD_TOKEN sur Render."
+        )
 
-if not TOKEN:
-    raise RuntimeError("Définis la variable DISCORD_TOKEN.")
-
-bot.run(TOKEN)
+    bot.run(TOKEN)
