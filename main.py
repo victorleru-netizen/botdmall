@@ -34,7 +34,7 @@ def barre(pourcentage):
 def creer_embed(total, envoyes, echecs, terminee=False):
 
     restants = total - envoyes - echecs
-    progression = (envoyes + echecs) / total * 100
+    progression = (envoyes + echecs) / total o * 100
 
     taux_reussite = envoyes / total * 100
     taux_echec = echecs / total * 100
@@ -55,7 +55,7 @@ def creer_embed(total, envoyes, echecs, terminee=False):
         f"**Progression :** {progression:.2f}%\n"
         f"`{barre(progression)}`\n\n"
         f"📊 **Taux de réussite :** {taux_reussite:.2f}%\n"
-        f"📉 **Taux d'échec :** {taux_echec:.2f}%\n\
+        f"📉 **Taux d'échec :** {taux_echec:.2f}%\n"
 
     embed.set_footer(
         text=(
