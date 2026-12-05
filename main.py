@@ -34,7 +34,7 @@ def barre(pourcentage):
 def creer_embed(total, envoyes, echecs, terminee=False):
 
     restants = total - envoyes - echecs
-    progression = (envoyes + echecs) / total o * 100
+    progression = (envoyes + echecs) / total * 100
 
     taux_reussite = envoyes / total * 100
     taux_echec = echecs / total * 100
