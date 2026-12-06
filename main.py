@@ -1,4 +1,3 @@
-
 import asyncio
 import json
 import logging
@@ -201,7 +200,8 @@ async def envoyer_dm(
     guild_id: int,
     membres: list,
     texte: str,
-    nb_simules: int = 0
+    nb_simules: int = 0,
+    erreurs_max: int = ERREURS_MAX
 ):
 
     envoyes = 0
@@ -235,7 +235,7 @@ async def envoyer_dm(
                     if e.code == 40003:
                         await asyncio.sleep(60)
 
-                    if consecutives >= ERREURS_MAX:
+                    if consecutives >= erreurs_max:
                         interrompu = True
                         break
 
@@ -279,7 +279,8 @@ class Confirmation(discord.ui.View):
         guild_id,
         membres,
         texte,
-        nb_simules
+        nb_simules,
+        erreurs_max=ERREURS_MAX
     ):
 
         super().__init__(timeout=60)
@@ -289,6 +290,7 @@ class Confirmation(discord.ui.View):
         self.membres = membres
         self.texte = texte
         self.nb_simules = nb_simules
+        self.erreurs_max = erreurs_max
         self.interaction = None
 
     async def interaction_check(self, interaction):
@@ -347,7 +349,8 @@ class Confirmation(discord.ui.View):
                 self.guild_id,
                 self.membres,
                 self.texte,
-                self.nb_simules
+                self.nb_simules,
+                self.erreurs_max
             )
         )
 
@@ -391,6 +394,14 @@ class MessageModal(
         max_length=5,
     )
 
+    erreurs_max = discord.ui.TextInput(
+        label="Erreurs consécutives avant arrêt (1-20)",
+        placeholder="5",
+        default="5",
+        required=True,
+        max_length=2,
+    )
+
     def __init__(self, role: discord.Role):
         super().__init__()
         self.role = role
@@ -412,6 +423,19 @@ class MessageModal(
 
             return await interaction.followup.send(
                 "Nombre invalide. Indique un nombre entre 0 et 10000.",
+                ephemeral=True
+            )
+
+        try:
+            erreurs_max = int(self.erreurs_max.value)
+
+            if not 1 <= erreurs_max <= 20:
+                raise ValueError
+
+        except ValueError:
+
+            return await interaction.followup.send(
+                "Nombre d'erreurs invalide. Indique un nombre entre 1 et 20.",
                 ephemeral=True
             )
 
@@ -446,7 +470,8 @@ class MessageModal(
             interaction.guild.id,
             membres,
             self.message.value,
-            nb_simules
+            nb_simules,
+            erreurs_max
         )
 
         view.interaction = interaction
@@ -456,7 +481,8 @@ class MessageModal(
                 f"Envoyer ce message à **{len(membres)}** membre(s) "
                 f"du rôle **{self.role.name}** ?\n"
                 f"Durée estimée : environ {duree} min.\n"
-                f"Destinataires simulés : **{nb_simules}**."
+                f"Destinataires simulés : **{nb_simules}**.\n"
+                f"Arrêt après **{erreurs_max}** erreur(s) d'affilée."
             ),
             view=view
         )
@@ -606,4 +632,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
