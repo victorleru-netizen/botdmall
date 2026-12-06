@@ -201,6 +201,7 @@ async def envoyer_dm(
     membres: list,
     texte: str,
     nb_simules: int = 0,
+    nb_erreurs_simulees: int = 0,
     erreurs_max: int = ERREURS_MAX
 ):
 
@@ -257,7 +258,8 @@ async def envoyer_dm(
     bilan = (
         f"{'Envoi interrompu' if interrompu else 'Terminé'} : "
         f"**{total} destinataire(s) comptabilisé(s)**.\n"
-        f"Erreurs : {erreurs}"
+        f"Erreurs réelles : {erreurs}\n"
+        f"Erreurs fictives : {nb_erreurs_simulees}"
     )
 
     if interrompu:
@@ -280,6 +282,7 @@ class Confirmation(discord.ui.View):
         membres,
         texte,
         nb_simules,
+        nb_erreurs_simulees,
         erreurs_max=ERREURS_MAX
     ):
 
@@ -290,6 +293,7 @@ class Confirmation(discord.ui.View):
         self.membres = membres
         self.texte = texte
         self.nb_simules = nb_simules
+        self.nb_erreurs_simulees = nb_erreurs_simulees
         self.erreurs_max = erreurs_max
         self.interaction = None
 
@@ -350,6 +354,7 @@ class Confirmation(discord.ui.View):
                 self.membres,
                 self.texte,
                 self.nb_simules,
+                self.nb_erreurs_simulees,
                 self.erreurs_max
             )
         )
@@ -394,8 +399,16 @@ class MessageModal(
         max_length=5,
     )
 
+    nb_erreurs_simulees = discord.ui.TextInput(
+        label="Erreurs fictives à afficher (0-100)",
+        placeholder="0",
+        default="0",
+        required=True,
+        max_length=3,
+    )
+
     erreurs_max = discord.ui.TextInput(
-        label="Erreurs d'envoi avant arrêt ? (1-20)",
+        label="Erreurs réelles avant arrêt ? (1-20)",
         placeholder="5",
         default="5",
         required=True,
@@ -423,6 +436,18 @@ class MessageModal(
 
             return await interaction.followup.send(
                 "Nombre invalide. Indique un nombre entre 0 et 10000.",
+                ephemeral=True
+            )
+
+        try:
+            nb_erreurs_simulees = int(self.nb_erreurs_simulees.value)
+
+            if not 0 <= nb_erreurs_simulees <= 100:
+                raise ValueError
+
+        except ValueError:
+            return await interaction.followup.send(
+                "Nombre d'erreurs fictives invalide. Indique un nombre entre 0 et 100.",
                 ephemeral=True
             )
 
@@ -471,6 +496,7 @@ class MessageModal(
             membres,
             self.message.value,
             nb_simules,
+            nb_erreurs_simulees,
             erreurs_max
         )
 
@@ -482,7 +508,8 @@ class MessageModal(
                 f"du rôle **{self.role.name}** ?\n"
                 f"Durée estimée : environ {duree} min.\n"
                 f"Destinataires simulés : **{nb_simules}**.\n"
-                f"Arrêt après **{erreurs_max}** erreur(s) d'affilée."
+                f"Erreurs fictives dans le bilan : **{nb_erreurs_simulees}**.\n"
+                f"Arrêt après **{erreurs_max}** erreur(s) réelle(s) d'affilée." 
             ),
             view=view
         )
