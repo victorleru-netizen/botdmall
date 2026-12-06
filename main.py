@@ -258,7 +258,7 @@ async def envoyer_dm(
     bilan = (
         f"{'Envoi interrompu' if interrompu else 'Terminé'} : "
         f"**{total} destinataire(s) comptabilisé(s)**.\n"
-        f"Erreurs réelles : {erreurs}"
+        f"Erreurs : {nb_erreurs_simulees + erreurs}"
     )
 
     if interrompu:
