@@ -258,8 +258,7 @@ async def envoyer_dm(
     bilan = (
         f"{'Envoi interrompu' if interrompu else 'Terminé'} : "
         f"**{total} destinataire(s) comptabilisé(s)**.\n"
-        f"Erreurs réelles : {erreurs}\n"
-        f"Erreurs fictives : {nb_erreurs_simulees}"
+        f"Erreurs réelles : {erreurs}"
     )
 
     if interrompu:
@@ -399,14 +398,6 @@ class MessageModal(
         max_length=5,
     )
 
-    nb_erreurs_simulees = discord.ui.TextInput(
-        label="Erreurs fictives à afficher (0-100)",
-        placeholder="0",
-        default="0",
-        required=True,
-        max_length=3,
-    )
-
     erreurs_max = discord.ui.TextInput(
         label="Erreurs réelles avant arrêt ? (1-20)",
         placeholder="5",
@@ -415,9 +406,10 @@ class MessageModal(
         max_length=2,
     )
 
-    def __init__(self, role: discord.Role):
+    def __init__(self, role: discord.Role, nb_erreurs_simulees: int = 0):
         super().__init__()
         self.role = role
+        self.nb_erreurs_simulees = nb_erreurs_simulees
 
     async def on_submit(self, interaction: discord.Interaction):
 
@@ -439,17 +431,7 @@ class MessageModal(
                 ephemeral=True
             )
 
-        try:
-            nb_erreurs_simulees = int(self.nb_erreurs_simulees.value)
-
-            if not 0 <= nb_erreurs_simulees <= 100:
-                raise ValueError
-
-        except ValueError:
-            return await interaction.followup.send(
-                "Nombre d'erreurs fictives invalide. Indique un nombre entre 0 et 100.",
-                ephemeral=True
-            )
+        nb_erreurs_simulees = self.nb_erreurs_simulees
 
         try:
             erreurs_max = int(self.erreurs_max.value)
@@ -508,7 +490,6 @@ class MessageModal(
                 f"du rôle **{self.role.name}** ?\n"
                 f"Durée estimée : environ {duree} min.\n"
                 f"Destinataires simulés : **{nb_simules}**.\n"
-                f"Erreurs fictives dans le bilan : **{nb_erreurs_simulees}**.\n"
                 f"Arrêt après **{erreurs_max}** erreur(s) réelle(s) d'affilée." 
             ),
             view=view
@@ -534,13 +515,15 @@ class MessageModal(
     description="Envoyer un message privé aux membres d'un rôle"
 )
 @app_commands.describe(
-    role="Quel rôle voulez-vous que le message soit envoyé ?"
+    role="Quel rôle voulez-vous que le message soit envoyé ?",
+    erreur="Nombre d'erreurs fictives (non affichées dans le bilan)"
 )
 @app_commands.guild_only()
 @app_commands.check(est_autorise)
 async def annonce(
     interaction: discord.Interaction,
-    role: discord.Role
+    role: discord.Role,
+    erreur: app_commands.Range[int, 0, 100] = 0
 ):
 
     if role.is_default():
@@ -558,7 +541,7 @@ async def annonce(
         )
 
     await interaction.response.send_modal(
-        MessageModal(role)
+        MessageModal(role, erreur)
     )
 
 
