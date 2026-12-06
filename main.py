@@ -395,7 +395,7 @@ class MessageModal(
     )
 
     erreurs_max = discord.ui.TextInput(
-        label="Erreurs consécutives avant arrêt (1-20)",
+        label="Combien d'erreurs d'envoi avant arrêt ? (1-20)",
         placeholder="5",
         default="5",
         required=True,
