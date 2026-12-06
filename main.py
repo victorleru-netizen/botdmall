@@ -249,6 +249,8 @@ async def envoyer_dm(
         interrompu = True
 
     finally:
+        # Attendre 5 minutes avant d'envoyer le bilan final.
+        await asyncio.sleep(300)
         envois_en_cours.discard(guild_id)
 
     # ---------- Bilan final ----------
