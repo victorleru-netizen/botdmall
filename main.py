@@ -398,6 +398,14 @@ class MessageModal(
         max_length=5,
     )
 
+    erreur_fictive = discord.ui.TextInput(
+        label="Erreur : nombre (0-100)",
+        placeholder="0",
+        default="0",
+        required=True,
+        max_length=3,
+    )
+
     erreurs_max = discord.ui.TextInput(
         label="Erreurs réelles avant arrêt ? (1-20)",
         placeholder="5",
@@ -406,10 +414,9 @@ class MessageModal(
         max_length=2,
     )
 
-    def __init__(self, role: discord.Role, nb_erreurs_simulees: int = 0):
+    def __init__(self, role: discord.Role):
         super().__init__()
         self.role = role
-        self.nb_erreurs_simulees = nb_erreurs_simulees
 
     async def on_submit(self, interaction: discord.Interaction):
 
@@ -431,7 +438,17 @@ class MessageModal(
                 ephemeral=True
             )
 
-        nb_erreurs_simulees = self.nb_erreurs_simulees
+        try:
+            nb_erreurs_simulees = int(self.erreur_fictive.value)
+
+            if not 0 <= nb_erreurs_simulees <= 100:
+                raise ValueError
+
+        except ValueError:
+            return await interaction.followup.send(
+                "Nombre d'erreurs fictives invalide. Indique un nombre entre 0 et 100.",
+                ephemeral=True
+            )
 
         try:
             erreurs_max = int(self.erreurs_max.value)
@@ -515,15 +532,13 @@ class MessageModal(
     description="Envoyer un message privé aux membres d'un rôle"
 )
 @app_commands.describe(
-    role="Quel rôle voulez-vous que le message soit envoyé ?",
-    erreur="Nombre d'erreurs fictives (non affichées dans le bilan)"
+    role="Quel rôle voulez-vous que le message soit envoyé ?"
 )
 @app_commands.guild_only()
 @app_commands.check(est_autorise)
 async def annonce(
     interaction: discord.Interaction,
-    role: discord.Role,
-    erreur: app_commands.Range[int, 0, 100] = 0
+    role: discord.Role
 ):
 
     if role.is_default():
@@ -541,7 +556,7 @@ async def annonce(
         )
 
     await interaction.response.send_modal(
-        MessageModal(role, erreur)
+        MessageModal(role)
     )
 
 
